@@ -16,6 +16,7 @@ const settings: ConversionSettings = {
   quality: 'high',
   format: 'mp4',
   audioMode: 'mute',
+  frameBlend: false,
 }
 
 describe('video calculations', () => {

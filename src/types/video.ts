@@ -26,6 +26,8 @@ export interface ConversionSettings {
   quality: QualityPreset
   format: OutputFormat
   audioMode: AudioMode
+  /** 在时间抽帧模式下，将抽取帧与相邻源帧平均，形成自然拖影。 */
+  frameBlend: boolean
 }
 
 export interface ConversionProgress {

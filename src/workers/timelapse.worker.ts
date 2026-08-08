@@ -72,10 +72,12 @@ async function convert(file: File, options: WorkerConversionOptions) {
   let encodedFrames = 0
   let lastSelectedSourceTime = -Infinity
   let decodeError: Error | null = null
+  let firstDecodedFrameChecked = false
+  let previousFrame: VideoFrame | null = null
+  let pendingBlend: { previous: VideoFrame | null; current: VideoFrame; sourceTime: number } | null = null
   const canvas = new OffscreenCanvas(width, height)
   const canvasContext = canvas.getContext('2d', { alpha: false, desynchronized: true })
   if (!canvasContext) throw new Error('无法创建离屏画布')
-
   const encoder = new VideoEncoder({
     output: (chunk, metadata) => muxer.addVideoChunk(chunk, metadata),
     error: (error) => {
@@ -94,28 +96,74 @@ async function convert(file: File, options: WorkerConversionOptions) {
     avc: options.settings.format === 'mp4' ? { format: 'avc' } : undefined,
   })
 
+  const encodeCanvasFrame = (sourceTime: number) => {
+    const timestamp = Math.round((encodedFrames / outputFps) * 1_000_000)
+    const outputFrame = new VideoFrame(canvas, {
+      timestamp,
+      duration: Math.round(1_000_000 / outputFps),
+    })
+    const keyFrame = encodedFrames % Math.max(outputFps * 2, 1) === 0
+    encoder.encode(outputFrame, { keyFrame })
+    outputFrame.close()
+    encodedFrames += 1
+    const processed = Math.min(sourceEnd, Math.max(previewStart, sourceTime))
+    const percent = 8 + ((processed - previewStart) / Math.max(0.01, sourceEnd - previewStart)) * 87
+    report(percent, processed, sourceEnd, 0, options.preview ? '正在生成预览' : '正在抽帧并编码')
+  }
+
+  const drawFrame = (frame: VideoFrame, alpha = 1) => {
+    canvasContext.globalAlpha = alpha
+    canvasContext.drawImage(frame, 0, 0, width, height)
+    canvasContext.globalAlpha = 1
+  }
+
+  const encodeBlendedFrame = (previous: VideoFrame | null, current: VideoFrame, next: VideoFrame, sourceTime: number) => {
+    canvasContext.clearRect(0, 0, width, height)
+    const count = previous ? 3 : 2
+    if (previous) drawFrame(previous, 1 / count)
+    drawFrame(current, 1 / count)
+    drawFrame(next, 1 / count)
+    encodeCanvasFrame(sourceTime)
+  }
+
   const decoder = new VideoDecoder({
     output: (frame) => {
       try {
         if (cancelled) return
+        if (!firstDecodedFrameChecked) {
+          firstDecodedFrameChecked = true
+          if (looksLikeFlatDecodedFrame(frame)) {
+            decodeError = new Error('首帧解码结果疑似纯色/黑帧，浏览器可能无法正确解码该视频')
+            return
+          }
+        }
         const sourceTime = frame.timestamp / 1_000_000
         if (sourceTime + 0.0005 < previewStart || sourceTime > sourceEnd) return
-        if (sourceTime - lastSelectedSourceTime + 0.0005 < sourceInterval) return
 
-        lastSelectedSourceTime = sourceTime
-        canvasContext.drawImage(frame, 0, 0, width, height)
-        const timestamp = Math.round((encodedFrames / outputFps) * 1_000_000)
-        const outputFrame = new VideoFrame(canvas, {
-          timestamp,
-          duration: Math.round(1_000_000 / outputFps),
-        })
-        const keyFrame = encodedFrames % Math.max(outputFps * 2, 1) === 0
-        encoder.encode(outputFrame, { keyFrame })
-        outputFrame.close()
-        encodedFrames += 1
-        const processed = Math.min(sourceEnd, Math.max(previewStart, sourceTime))
-        const percent = 8 + ((processed - previewStart) / Math.max(0.01, sourceEnd - previewStart)) * 87
-        report(percent, processed, sourceEnd, 0, options.preview ? '正在生成预览' : '正在抽帧并编码')
+        if (pendingBlend) {
+          encodeBlendedFrame(pendingBlend.previous, pendingBlend.current, frame, pendingBlend.sourceTime)
+          pendingBlend.previous?.close()
+          pendingBlend.current.close()
+          pendingBlend = null
+        }
+
+        if (sourceTime - lastSelectedSourceTime + 0.0005 >= sourceInterval) {
+          lastSelectedSourceTime = sourceTime
+          if (options.settings.mode === 'interval' && options.settings.frameBlend) {
+            pendingBlend = {
+              previous: previousFrame?.clone() ?? null,
+              current: frame.clone(),
+              sourceTime,
+            }
+          } else {
+            canvasContext.clearRect(0, 0, width, height)
+            drawFrame(frame)
+            encodeCanvasFrame(sourceTime)
+          }
+        }
+
+        previousFrame?.close()
+        previousFrame = frame.clone()
       } finally {
         frame.close()
       }
@@ -157,6 +205,20 @@ async function convert(file: File, options: WorkerConversionOptions) {
 
     await decoder.flush()
     checkCancelled()
+    if (decodeError) throw decodeError
+    const finalBlend = pendingBlend as { previous: VideoFrame | null; current: VideoFrame; sourceTime: number } | null
+    if (finalBlend !== null) {
+      canvasContext.clearRect(0, 0, width, height)
+      if (finalBlend.previous) drawFrame(finalBlend.previous, 0.5)
+      drawFrame(finalBlend.current, finalBlend.previous ? 0.5 : 1)
+      encodeCanvasFrame(finalBlend.sourceTime)
+      finalBlend.previous?.close()
+      finalBlend.current.close()
+      pendingBlend = null
+    }
+    const finalPreviousFrame = previousFrame as VideoFrame | null
+    if (finalPreviousFrame !== null) finalPreviousFrame.close()
+    previousFrame = null
     if (decodeError) throw decodeError
     if (encodedFrames === 0) throw new Error('没有抽取到可编码的视频帧')
     report(96, sourceEnd, sourceEnd, 0, '正在封装视频')
@@ -296,6 +358,35 @@ function extractDescription(entry: VisualSampleEntry): Uint8Array | undefined {
   const stream = new DataStream(undefined, 0, Endianness.BIG_ENDIAN)
   config.write(stream as never)
   return new Uint8Array(stream.buffer, 8)
+}
+
+function looksLikeFlatDecodedFrame(frame: VideoFrame): boolean {
+  const width = 16
+  const height = 16
+  const probe = new OffscreenCanvas(width, height)
+  const probeContext = probe.getContext('2d', { willReadFrequently: true })
+  if (!probeContext) return false
+  probeContext.drawImage(frame, 0, 0, width, height)
+  const pixels = probeContext.getImageData(0, 0, width, height).data
+  let sum = 0
+  let min = 255
+  let max = 0
+  let nonZero = 0
+  for (let index = 0; index < pixels.length; index += 4) {
+    const red = pixels[index] ?? 0
+    const green = pixels[index + 1] ?? 0
+    const blue = pixels[index + 2] ?? 0
+    const luminance = red * 0.2126 + green * 0.7152 + blue * 0.0722
+    sum += luminance
+    min = Math.min(min, luminance)
+    max = Math.max(max, luminance)
+    if (luminance > 8) nonZero += 1
+  }
+  const average = sum / (pixels.length / 4)
+  // 检查「全黑/几乎纯色」而非把真实夜景误判为失败：同时满足低亮度、极低对比度和大部分像素接近黑色。
+  const isFlatBlack = average < 4 && max - min < 8 && nonZero < pixels.length / 16
+  if (isFlatBlack) return true
+  return false
 }
 
 function report(percent: number, processedSeconds: number, totalSeconds: number, estimatedRemaining: number, stage: string) {

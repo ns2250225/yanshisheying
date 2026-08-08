@@ -62,7 +62,7 @@ async function start(preview = false) {
         </div>
 
         <div v-if="!capabilities.webCodecs" class="rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-xs leading-5 text-amber-200">当前浏览器不支持 WebCodecs，将自动按需加载 FFmpeg.wasm 兼容引擎。</div>
-        <div v-if="store.error || conversionError" class="rounded-xl border border-rose-400/20 bg-rose-400/10 p-4 text-sm leading-6 text-rose-200">{{ conversionError || store.error }}</div>
+        <div v-if="store.error || conversionError" class="rounded-xl border border-rose-400/20 bg-rose-400/10 p-4 text-sm leading-6 text-rose-200"><p>{{ conversionError || store.error }}</p><p v-if="store.error.includes('纯色') || store.error.includes('黑帧')" class="mt-2 text-xs leading-5 text-rose-200/75">当前素材可能是 HEVC、AV1 等浏览器能读取元数据但无法正确解码的编码，请换用 H.264 MP4 片源后重试。</p></div>
       </aside>
     </div>
   </div>

@@ -19,6 +19,7 @@ const defaultSettings: ConversionSettings = {
   quality: 'high',
   format: 'mp4',
   audioMode: 'mute',
+  frameBlend: false,
 }
 
 export const useProjectStore = defineStore('project', () => {

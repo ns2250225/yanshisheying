@@ -39,6 +39,10 @@ function update<K extends keyof ConversionSettings>(key: K, value: ConversionSet
         <button v-for="interval in INTERVAL_PRESETS" :key="interval" class="rounded-lg border px-2 py-2 text-xs font-medium transition" :class="settings.interval === interval ? 'border-cyan-300/40 bg-cyan-300/10 text-cyan-200' : 'border-white/[0.07] bg-white/[0.03] text-slate-500 hover:text-slate-200'" @click="update('interval', interval)">{{ interval }} 秒</button>
         <label class="flex items-center rounded-lg border border-white/[0.07] bg-white/[0.03] px-2"><input class="w-full bg-transparent text-center text-xs text-slate-200 outline-none" type="number" min="0.1" step="0.1" :value="settings.interval" aria-label="自定义抽帧间隔" @change="update('interval', Math.max(0.1, Number(($event.target as HTMLInputElement).value)))" /></label>
       </div>
+      <label class="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 transition hover:border-cyan-300/30">
+        <input class="mt-0.5 h-4 w-4 accent-cyan-300" type="checkbox" :checked="settings.frameBlend" @change="update('frameBlend', ($event.target as HTMLInputElement).checked)" />
+        <span><span class="block text-sm font-medium text-slate-200">帧混合拖影</span><span class="mt-1 block text-xs leading-5 text-slate-500">平均抽取帧前后的画面，减少运动卡顿，让移动物体产生更自然的拖影。</span></span>
+      </label>
     </div>
   </section>
 </template>
