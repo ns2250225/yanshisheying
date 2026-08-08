@@ -1,0 +1,72 @@
+# 依赖
+node_modules/
+.pnpm-store/
+.yarn/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/build-state.yml
+.yarn/install-state.gz
+.pnp.*
+
+# 构建产物
+dist/
+dist-ssr/
+build/
+coverage/
+*.local
+
+# 日志
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# 编辑器与系统文件
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# TypeScript / Vite 缓存
+*.tsbuildinfo
+.vite/
+.turbo/
+.cache/
+node_modules/.tmp/
+.temp/
+.tmp/
+
+# 测试与报告
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+blob-report/
+
+# 本地工具与会话
+.claude/
+.cursor/
+.history/
+*.pid
+*.seed
+*.pid.lock
+
+# 可选本地输出
+output/
+exports/
+downloads/
